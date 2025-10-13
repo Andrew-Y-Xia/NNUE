@@ -1,2 +1,19 @@
+# Jupyter
 .ipynb_checkpoints/
+
+# Large data files
 positions.txt
+stockfish_labeled.txt
+
+# Cloned external repository (built from setup.sh)
+bullet/
+
+# Rust build artifacts
+/target/
+Cargo.lock
+
+# Training outputs
+/checkpoints/
+
+# Converted data files
+/data/*.data

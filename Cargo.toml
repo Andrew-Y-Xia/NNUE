@@ -1,0 +1,11 @@
+[package]
+name = "tuna-nnue"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bullet_lib = { path = "bullet/crates/bullet_lib", package = "bullet_lib" }
+
+[[bin]]
+name = "train"
+path = "train.rs"
