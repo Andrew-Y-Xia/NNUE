@@ -9,3 +9,7 @@ bullet_lib = { path = "bullet/crates/bullet_lib", package = "bullet_lib" }
 [[bin]]
 name = "train"
 path = "train.rs"
+
+[[bin]]
+name = "tests"
+path = "tests.rs"
