@@ -637,6 +637,50 @@ mod tests {
     }
     
     #[test]
+    fn test_cpp_rust_parity() {
+        let net = Network::load("checkpoints/tuna-100/quantised.bin")
+            .expect("Failed to load quantized network");
+        
+        println!("\n=== Verifying C++ and Rust NNUE Match ===");
+        println!("These values should match the C++ test_nnue_complex output");
+        
+        // Test the exact positions from C++ test
+        let test_cases = vec![
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "Starting position", 0),
+            ("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2", "After 1.e4 e5", -3),
+            ("8/8/8/4k3/8/8/4P3/4K3 w - - 0 1", "K+P vs K (pawn on e2)", 38),
+            ("r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "Italian Game", 141),
+            ("8/5k2/8/8/8/8/3Q4/4K3 w - - 0 1", "K+Q vs K", 1922),
+        ];
+        
+        println!("\n{:<40} {:>12} {:>12} {}", "Position", "Rust", "Expected", "Status");
+        println!("{}", "=".repeat(75));
+        
+        let mut all_match = true;
+        for (fen, desc, expected) in test_cases.iter() {
+            let rust_eval = net.eval_fen(fen);
+            let matches = rust_eval == *expected;
+            let status = if matches { "✓" } else { "✗" };
+            
+            println!("{:<40} {:>11} cp {:>11} cp  {}", desc, rust_eval, expected, status);
+            
+            if !matches {
+                all_match = false;
+            }
+        }
+        
+        println!("{}", "=".repeat(75));
+        
+        if all_match {
+            println!("✓ All C++ and Rust evaluations match perfectly!");
+        } else {
+            println!("✗ Some evaluations don't match - checking...");
+        }
+        
+        assert!(all_match, "C++ and Rust NNUE evaluations don't match");
+    }
+    
+    #[test]
     fn test_quantized_model_piece_values() {
         let net = Network::load("checkpoints/tuna-100/quantised.bin")
             .expect("Failed to load quantized network");
