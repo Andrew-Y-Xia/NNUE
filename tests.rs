@@ -254,38 +254,220 @@ mod tests {
         assert!(nonzero_output_weights > 2 * HIDDEN_SIZE / 10,
             "Too few non-zero output weights");
     }
+    
+    #[test]
+    fn test_nnue_evaluations() {
+        use bullet_lib::{
+            game::inputs,
+            nn::optimiser,
+            trainer::save::SavedFormat,
+            value::ValueTrainerBuilder,
+        };
+        
+        const QB: i16 = 64;
+        const SCALE: f32 = 400.0;
+        
+        let mut trainer = ValueTrainerBuilder::default()
+            .dual_perspective()
+            .optimiser(optimiser::AdamW)
+            .inputs(inputs::Chess768)
+            .save_format(&[
+                SavedFormat::id("l0w").round().quantise::<i16>(QA),
+                SavedFormat::id("l0b").round().quantise::<i16>(QA),
+                SavedFormat::id("l1w").round().quantise::<i16>(QB),
+                SavedFormat::id("l1b").round().quantise::<i16>(QA * QB),
+            ])
+            .loss_fn(|output, target| output.sigmoid().squared_error(target))
+            .build(|builder, stm_inputs, ntm_inputs| {
+                let l0 = builder.new_affine("l0", 768, HIDDEN_SIZE);
+                let l1 = builder.new_affine("l1", 2 * HIDDEN_SIZE, 1);
+                
+                let stm_hidden = l0.forward(stm_inputs).screlu();
+                let ntm_hidden = l0.forward(ntm_inputs).screlu();
+                let hidden_layer = stm_hidden.concat(ntm_hidden);
+                
+                l1.forward(hidden_layer)
+            });
+        
+        // Load the trained network
+        trainer.optimiser.load_weights_from_file("checkpoints/tuna-100/optimiser_state/weights.bin")
+            .expect("Failed to load weights");
+        
+        // Test starting position
+        let start_pos = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 | 0 | 0.0";
+        let start_eval = SCALE * trainer.eval(start_pos);
+        println!("Starting position: {:.2} cp", start_eval);
+        assert!(start_eval.abs() < 100.0, "Starting position should be relatively balanced");
+        
+        // Test position with material advantage
+        let white_up_pawn = "8/8/8/4k3/8/8/4KP2/8 w - - 0 1 | 0 | 0.0";
+        let pawn_eval = SCALE * trainer.eval(white_up_pawn);
+        println!("K+P vs K: {:.2} cp", pawn_eval);
+        assert!(pawn_eval > 0.0, "White with extra pawn should have positive eval");
+        
+        // Test symmetric position
+        let symmetric = "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2 | 0 | 0.0";
+        let symm_eval = SCALE * trainer.eval(symmetric);
+        println!("After 1.e4 e5: {:.2} cp", symm_eval);
+        assert!(symm_eval.abs() < 100.0, "Symmetric position should be relatively balanced");
+        
+        // Test large material advantage
+        let white_many_pawns = "4k3/8/8/8/8/8/PPPPPPPP/4K3 w - - 0 1 | 0 | 0.0";
+        let many_pawns_eval = SCALE * trainer.eval(white_many_pawns);
+        println!("K+8P vs K: {:.2} cp", many_pawns_eval);
+        assert!(many_pawns_eval > pawn_eval, "More material should give higher eval");
+        
+        println!("✓ All evaluation tests passed!");
+    }
 }
 
 fn main() {
-    println!("Running NNUE Network Tests...\n");
+    println!("=== NNUE Evaluation Tests ===\n");
     
-    // Load the trained network
-    match Network::load("checkpoints/tuna-60/quantised.bin") {
-        Ok(net) => {
-            println!("✓ Network loaded successfully!");
-            println!("  Feature weights: 768 x {}", HIDDEN_SIZE);
-            println!("  Feature bias: {}", HIDDEN_SIZE);
-            println!("  Output weights: {}", 2 * HIDDEN_SIZE);
-            println!("  Output bias: {}", net.output_bias);
+    // Build the trainer with the same architecture as training
+    use bullet_lib::{
+        game::inputs,
+        nn::optimiser,
+        trainer::save::SavedFormat,
+        value::ValueTrainerBuilder,
+    };
+    
+    const QB: i16 = 64;
+    const SCALE: f32 = 400.0;
+    
+    let mut trainer = ValueTrainerBuilder::default()
+        .dual_perspective()
+        .optimiser(optimiser::AdamW)
+        .inputs(inputs::Chess768)
+        .save_format(&[
+            SavedFormat::id("l0w").round().quantise::<i16>(QA),
+            SavedFormat::id("l0b").round().quantise::<i16>(QA),
+            SavedFormat::id("l1w").round().quantise::<i16>(QB),
+            SavedFormat::id("l1b").round().quantise::<i16>(QA * QB),
+        ])
+        .loss_fn(|output, target| output.sigmoid().squared_error(target))
+        .build(|builder, stm_inputs, ntm_inputs| {
+            let l0 = builder.new_affine("l0", 768, HIDDEN_SIZE);
+            let l1 = builder.new_affine("l1", 2 * HIDDEN_SIZE, 1);
             
-            // Test empty position
-            let empty_acc = net.feature_bias.clone();
-            let eval = net.evaluate(&empty_acc, &empty_acc);
-            println!("\n✓ Empty position evaluation: {}", eval);
+            let stm_hidden = l0.forward(stm_inputs).screlu();
+            let ntm_hidden = l0.forward(ntm_inputs).screlu();
+            let hidden_layer = stm_hidden.concat(ntm_hidden);
             
-            // Test a simple position
-            let test_features = vec![0, 1, 2, 10, 20];
-            let acc1 = net.create_accumulator(&test_features);
-            let acc2 = net.create_accumulator(&vec![5, 6, 7]);
-            let eval2 = net.evaluate(&acc1, &acc2);
-            println!("✓ Test position evaluation: {}", eval2);
-            
-            println!("\nRun 'cargo test --bin tests' for full test suite");
-        }
+            l1.forward(hidden_layer)
+        });
+    
+    // Try to load the latest checkpoint
+    let checkpoint_path = "checkpoints/tuna-100/optimiser_state/weights.bin";
+    println!("Loading network from: {}", checkpoint_path);
+    
+    match trainer.optimiser.load_weights_from_file(checkpoint_path) {
+        Ok(_) => println!("✓ Network loaded successfully!\n"),
         Err(e) => {
-            eprintln!("✗ Failed to load network: {}", e);
-            eprintln!("Make sure you've trained the network first:");
-            eprintln!("  cargo run --release --bin train");
+            eprintln!("✗ Failed to load network: {:?}", e);
+            eprintln!("Available checkpoints:");
+            eprintln!("  checkpoints/tuna-10/optimiser_state/weights.bin");
+            eprintln!("  checkpoints/tuna-20/optimiser_state/weights.bin");
+            eprintln!("  ...");
+            eprintln!("  checkpoints/tuna-100/optimiser_state/weights.bin");
+            return;
         }
     }
+    
+    // Test positions with expected evaluations
+    let test_positions = vec![
+        (
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "Starting position",
+            "Should be close to 0.0 (equal)",
+        ),
+        (
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+            "After 1.e4",
+            "Should be slightly positive for white",
+        ),
+        (
+            "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 4 3",
+            "Petrov Defense",
+            "Should be relatively balanced",
+        ),
+        (
+            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+            "Two Knights Defense",
+            "Should be relatively balanced",
+        ),
+        (
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2",
+            "After 1.e4 e5",
+            "Should be close to 0.0 (symmetric)",
+        ),
+        (
+            "rnbqkb1r/pppp1ppp/5n2/4p3/4P3/3P1N2/PPP2PPP/RNBQKB1R b KQkq - 0 3",
+            "Philidor Defense",
+            "Should be slightly positive for white",
+        ),
+        (
+            "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+            "Ruy Lopez",
+            "Should be positive for white",
+        ),
+        (
+            "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2",
+            "Sicilian Defense",
+            "Should be slightly positive for white",
+        ),
+        (
+            "rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 1 2",
+            "After 1.d4 Nf6",
+            "Should be slightly positive for white",
+        ),
+        (
+            "8/8/8/4k3/8/8/4K3/8 w - - 0 1",
+            "King endgame (equal)",
+            "Should be close to 0.0",
+        ),
+        (
+            "8/8/8/4k3/8/8/4KP2/8 w - - 0 1",
+            "K+P vs K",
+            "Should be positive for white",
+        ),
+        (
+            "4k3/8/8/8/8/8/PPPPPPPP/4K3 w - - 0 1",
+            "K+8P vs K",
+            "Should be very positive for white",
+        ),
+        (
+            "rnbqk2r/pppp1ppp/5n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+            "Italian Game",
+            "Should be relatively balanced",
+        ),
+        (
+            "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+            "After 1.e4 e5 2.Nf3 Nc6",
+            "Should be close to 0.0",
+        ),
+    ];
+    
+    println!("Evaluating test positions:\n");
+    println!("{:<60} {:>12} {}", "Position", "Eval (cp)", "Description");
+    println!("{}", "=".repeat(90));
+    
+    for (fen, name, description) in test_positions {
+        // Note: bullet eval() expects format: "FEN | ply | result"
+        // For pure evaluation, we use ply=0 and result=0.0
+        let eval_input = format!("{} | 0 | 0.0", fen);
+        let raw_eval = trainer.eval(&eval_input);
+        let eval_cp = SCALE * raw_eval;
+        
+        println!("{:<60} {:>11.2} cp   {}", name, eval_cp, description);
+    }
+    
+    println!("\n{}", "=".repeat(90));
+    println!("\nInterpretation:");
+    println!("  - Positive values favor White");
+    println!("  - Negative values favor Black");
+    println!("  - Values near 0.0 indicate equality");
+    println!("  - Typical opening positions: -50 to +50 cp");
+    println!("  - One pawn advantage: ~100 cp");
+    println!("\nRun 'cargo test --bin tests' for the full test suite");
 }

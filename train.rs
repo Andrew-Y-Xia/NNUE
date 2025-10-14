@@ -13,7 +13,10 @@ Data Format: positions.txt
 */
 
 use bullet_lib::{
-    game::inputs,
+    game::{
+        formats::sfbinpack::{TrainingDataEntry, chess::{r#move::MoveType, piecetype::PieceType}},
+        inputs,
+    },
     nn::optimiser,
     trainer::{
         save::SavedFormat,
@@ -74,13 +77,13 @@ fn main() {
             batch_size: 16_384,
             batches_per_superbatch: 6104,
             start_superbatch: 1,
-            end_superbatch: 60,
+            end_superbatch: 100,
         },
         wdl_scheduler: wdl::ConstantWDL { value: 0.5 },
         lr_scheduler: lr::ExponentialDecayLR {
             initial_lr: 0.001,
             final_lr: 0.0001,
-            final_superbatch: 60,
+            final_superbatch: 100,
         },
         save_rate: 10,
     };
@@ -100,8 +103,36 @@ fn main() {
     println!();
     
     // Load the converted data
-    let data_loader = loader::DirectSequentialDataLoader::new(&["data/positions.data"]);
     
+    
+    // let data_loader = loader::DirectSequentialDataLoader::new(&["data/positions.data"])
+    let _data_loader = {
+        // To load multiple files, list them in this array
+        let file_paths = &[
+            "data/test80-2023-05-may-2tb7p.min-v2.v6.binpack",
+            "data/test80-2023-06-jun-2tb7p.min-v2.v6.binpack",
+            "data/test80-2023-07-jul-2tb7p.min-v2.v6.binpack",
+            "data/test80-2024-01-jan-2tb7p.min-v2.v6.binpack",
+            "data/test80-2024-02-feb-2tb7p.min-v2.v6.binpack",
+            "data/test80-2024-03-mar-2tb7p.min-v2.v6.binpack",
+            "data/test80-2024-04-apr-2tb7p.min-v2.v6.binpack",
+            "data/test80-2024-05-may-2tb7p.min-v2.v6.binpack",
+        ];
+        let buffer_size_mb = 1024 * 4;
+        let threads = 4;
+        fn filter(entry: &TrainingDataEntry) -> bool {
+            entry.ply >= 16
+                && !entry.pos.is_checked(entry.pos.side_to_move())
+                && entry.score.unsigned_abs() <= 10000
+                && entry.mv.mtype() == MoveType::Normal
+                && entry.pos.piece_at(entry.mv.to()).piece_type() == PieceType::None
+        }
+
+        loader::SfBinpackLoader::new_concat_multiple(file_paths, buffer_size_mb, threads, filter)
+    };
+
+    
+
     println!("Starting training...");
     println!("Architecture: (768 -> {})x2 -> 1", HIDDEN_SIZE);
     println!("Training positions: ~3.5M");
@@ -109,7 +140,7 @@ fn main() {
     println!("Superbatches: 1-60");
     println!();
     
-    trainer.run(&schedule, &settings, &data_loader);
+    trainer.run(&schedule, &settings, &_data_loader);
     
     println!("\nTraining complete!");
     println!("Networks saved in: checkpoints/tuna-*/");
