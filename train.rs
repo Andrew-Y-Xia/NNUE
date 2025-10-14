@@ -23,7 +23,7 @@ use bullet_lib::{
         schedule::{TrainingSchedule, TrainingSteps, lr, wdl},
         settings::LocalSettings,
     },
-    value::{ValueTrainerBuilder, loader},
+    value::{ValueTrainerBuilder, loader, loader::DataLoader},
 };
 
 const HIDDEN_SIZE: usize = 128;
@@ -75,11 +75,14 @@ fn main() {
         eval_scale: SCALE as f32,
         steps: TrainingSteps {
             batch_size: 16_384,
-            batches_per_superbatch: 6104,
+            batches_per_superbatch: 6104 * 16,
             start_superbatch: 1,
             end_superbatch: 100,
         },
-        wdl_scheduler: wdl::ConstantWDL { value: 0.5 },
+        wdl_scheduler: wdl::LinearWDL {
+            start: 0.5,
+            end: 0.8,
+        },
         lr_scheduler: lr::ExponentialDecayLR {
             initial_lr: 0.001,
             final_lr: 0.0001,
@@ -103,13 +106,11 @@ fn main() {
     println!();
     
     // Load the converted data
-    
-    
-    // let data_loader = loader::DirectSequentialDataLoader::new(&["data/positions.data"])
+    let data_loader = loader::DirectSequentialDataLoader::new(&["data/filtered-positions.data"]);
     let _data_loader = {
         // To load multiple files, list them in this array
         let file_paths = &[
-            "data/test80-2023-05-may-2tb7p.min-v2.v6.binpack",
+            "data/test80-2023-05-may-2tb7p.v6.min.binpack",
             "data/test80-2023-06-jun-2tb7p.min-v2.v6.binpack",
             "data/test80-2023-07-jul-2tb7p.min-v2.v6.binpack",
             "data/test80-2024-01-jan-2tb7p.min-v2.v6.binpack",
@@ -135,12 +136,20 @@ fn main() {
 
     println!("Starting training...");
     println!("Architecture: (768 -> {})x2 -> 1", HIDDEN_SIZE);
-    println!("Training positions: ~3.5M");
+    
+    // Count positions in the data loader
+    use bullet_lib::game::formats::bulletformat::ChessBoard;
+    if let Some(position_count) = DataLoader::<ChessBoard>::count_positions(&data_loader) {
+        println!("Loaded positions: {}", position_count);
+    } else {
+        println!("Loaded positions: Unknown (unable to count)");
+    }
+    
     println!("Batch size: 16,384");
-    println!("Superbatches: 1-60");
+    println!("Superbatches: 1-100");
     println!();
     
-    trainer.run(&schedule, &settings, &_data_loader);
+    trainer.run(&schedule, &settings, &data_loader);
     
     println!("\nTraining complete!");
     println!("Networks saved in: checkpoints/tuna-*/");

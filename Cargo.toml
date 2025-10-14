@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 bullet_lib = { path = "bullet/crates/bullet_lib", package = "bullet_lib" }
+sfbinpack = "0.6.0"
 
 [[bin]]
 name = "train"
@@ -13,3 +14,7 @@ path = "train.rs"
 [[bin]]
 name = "tests"
 path = "tests.rs"
+
+[[bin]]
+name = "convert_filtered"
+path = "convert_filtered.rs"
