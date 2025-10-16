@@ -26,7 +26,7 @@ use bullet_lib::{
     value::{ValueTrainerBuilder, loader, loader::DataLoader},
 };
 
-const HIDDEN_SIZE: usize = 128;
+const HIDDEN_SIZE: usize = 256;
 const SCALE: i32 = 400;
 const QA: i16 = 255;
 const QB: i16 = 64;
@@ -75,17 +75,16 @@ fn main() {
         eval_scale: SCALE as f32,
         steps: TrainingSteps {
             batch_size: 16_384,
-            batches_per_superbatch: 6104 * 16,
+            batches_per_superbatch: 6104 * 2,
             start_superbatch: 1,
             end_superbatch: 100,
         },
-        wdl_scheduler: wdl::LinearWDL {
-            start: 0.5,
-            end: 0.8,
+        wdl_scheduler: wdl::ConstantWDL {
+            value: 0.75,
         },
         lr_scheduler: lr::ExponentialDecayLR {
             initial_lr: 0.001,
-            final_lr: 0.0001,
+            final_lr: 0.00005,
             final_superbatch: 100,
         },
         save_rate: 10,
