@@ -20,40 +20,6 @@ The training data is in `positions.txt` with the format:
 - **Result**: Game outcome (1.0 = white win, 0.5 = draw, 0.0 = black win)
 - **Total Positions**: ~3.5 million
 
-## Testing
-
-### Running NNUE Evaluation Tests
-
-The NNUE directory contains tests to verify that the C++ engine implementation matches the Rust reference implementation.
-
-#### Generate Reference Evaluations
-```bash
-cd NNUE
-cargo run --bin tests
-# or for formatted output
-cargo run --bin generate_test_evals
-```
-
-This will output the expected evaluations for various test positions.
-
-#### Test Binary
-The `tests.rs` binary performs comprehensive NNUE evaluation tests:
-```bash
-cargo run --bin tests
-```
-
-Or run the full test suite:
-```bash
-cargo test
-```
-
-#### Available Test Binaries
-- `tests` - Main evaluation tests with predefined positions
-- `generate_test_evals` - Outputs evaluations in C++-friendly format
-- `train` - Training binary
-
-See `../reference/NNUE_TESTING.md` for detailed testing documentation.
-
 ## Setup
 
 ### Prerequisites
